@@ -198,6 +198,66 @@ KvReplyInternal * KvConnection::Del(const char* key) {
     return &reply;
 }
 
+int KvConnection::BatchSet(const char** keys, const char** vals, int count) {
+    ret_code_ = GS_SUCCESS;
+    ret_msg_ = "success";
+    memset(&reply, 0, sizeof(reply));
+
+    if (count == 0) {
+        /* empty batch is a no-op success */
+        reply.type = ret_code_;
+        reply.len = ret_msg_.length();
+        reply.str = (char *)ret_msg_.c_str();
+        return GS_SUCCESS;
+    }
+
+    if (keys == NULL || vals == NULL) {
+        ret_code_ = GS_ERROR;
+        ret_msg_ = "keys or vals is NULL!";
+        reply.type = ret_code_;
+        reply.len = ret_msg_.length();
+        reply.str = (char *)ret_msg_.c_str();
+        return GS_ERROR;
+    }
+
+    kv_batch_pair_t *pairs = (kv_batch_pair_t*)malloc(sizeof(kv_batch_pair_t) * count);
+    if (pairs == NULL) {
+        ret_code_ = GS_ERROR;
+        ret_msg_ = "malloc batch pairs failed!";
+        reply.type = ret_code_;
+        reply.len = ret_msg_.length();
+        reply.str = (char *)ret_msg_.c_str();
+        return GS_ERROR;
+    }
+
+    for (int i = 0; i < count; i++) {
+        pairs[i].key = (char*)keys[i];
+        pairs[i].key_len = (unsigned int)strlen(keys[i]);
+        pairs[i].val = (char*)vals[i];
+        pairs[i].val_len = (unsigned int)strlen(vals[i]);
+    }
+
+    ret_code_ = gstor_kv_batch_put(((db_handle_t*)handle_)->handle, pairs, (unsigned int)count);
+    free(pairs);
+
+    if (ret_code_ == GS_SUCCESS) {
+        reply.type = ret_code_;
+        reply.len = ret_msg_.length();
+        reply.str = (char *)ret_msg_.c_str();
+    } else {
+        int32_t err_code;
+        const char* message = nullptr;
+        cm_get_error(&err_code, &message, nullptr);
+        ret_code_ = GS_ERROR;
+        ret_msg_ = std::string(message);
+        cm_reset_error();
+        reply.type = ret_code_;
+        reply.len = ret_msg_.length();
+        reply.str = (char *)ret_msg_.c_str();
+    }
+    return ret_code_;
+}
+
 int KvConnection::Begin() {
     is_multi_ = true;
     return gstor_begin(((db_handle_t*)handle_)->handle);

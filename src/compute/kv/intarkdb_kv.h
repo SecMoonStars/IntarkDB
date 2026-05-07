@@ -80,6 +80,8 @@ EXP_KV_API void * intarkdb_get(intarkdb_connection_kv kvconn, const char *key);
 
 EXP_KV_API void * intarkdb_del(intarkdb_connection_kv kvconn, const char *key);
 
+EXP_KV_API int intarkdb_batch_set(intarkdb_connection_kv kvconn, const char **keys, const char **vals, int count);
+
 EXP_KV_API intarkdb_state_kv intarkdb_begin(intarkdb_connection_kv kvconn);
 EXP_KV_API intarkdb_state_kv intarkdb_commit(intarkdb_connection_kv kvconn);
 EXP_KV_API intarkdb_state_kv intarkdb_rollback(intarkdb_connection_kv kvconn);

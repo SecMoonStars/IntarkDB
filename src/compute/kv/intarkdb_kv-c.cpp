@@ -116,6 +116,15 @@ void * intarkdb_del(intarkdb_connection_kv kvconn, const char *key) {
     return conn->Del(key);
 }
 
+int intarkdb_batch_set(intarkdb_connection_kv kvconn, const char **keys, const char **vals, int count) {
+    if (!kvconn) {
+        return -1;
+    }
+
+    KvConnection *conn = (KvConnection *)kvconn;
+    return conn->BatchSet(keys, vals, count);
+}
+
 intarkdb_state_kv intarkdb_begin(intarkdb_connection_kv kvconn) {
     if (!kvconn) {
         return KV_ERROR;
@@ -206,6 +215,10 @@ Reply * KvIntarkDB::Get(const char* key) {
 
 Reply * KvIntarkDB::Del(const char* key) {
     return (Reply *)intarkdb_del(conn_, key);
+}
+
+int KvIntarkDB::BatchSet(const char** keys, const char** vals, int count) {
+    return intarkdb_batch_set(conn_, keys, vals, count);
 }
 
 int KvIntarkDB::Begin() {

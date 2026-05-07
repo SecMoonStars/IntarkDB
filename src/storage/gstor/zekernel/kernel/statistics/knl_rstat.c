@@ -75,7 +75,7 @@
 #define STATS_FLUSH_ENTITY_NUM 10
 #define IS_FULL_SAMPLE(ff) (fabs(ff) < GS_REAL_PRECISION)
 #define IS_STATS_TABLE_TYPE(table)                                                                     \
-    (((table)->desc.type == TABLE_TYPE_HEAP) || ((table)->desc.type == TABLE_TYPE_MEMORY_DISK_HEAP) || \
+    (((table)->desc.type == TABLE_TYPE_HEAP) || \
         ((table)->desc.type == TABLE_TYPE_NOLOGGING))
 #define IS_ANALYZE_ALL_PARTS(table_stats) ((table_stats)->part_stats.part_id == GS_INVALID_ID32)
 #define STATS_NEED_AMPLIFY(sample_ratio, is_parent) (((sample_ratio) > GS_REAL_PRECISION) && (!(is_parent)))

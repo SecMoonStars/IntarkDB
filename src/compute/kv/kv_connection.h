@@ -53,6 +53,7 @@ class KvConnection {
     EXP_KV_API KvReplyInternal * Set(const char* key, const char* val);
     EXP_KV_API KvReplyInternal * Get(const char* key);
     EXP_KV_API KvReplyInternal * Del(const char* key);
+    EXP_KV_API int BatchSet(const char** keys, const char** vals, int count);
 
     EXP_KV_API int Begin();
     EXP_KV_API int Commit();

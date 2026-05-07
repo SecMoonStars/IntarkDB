@@ -94,7 +94,15 @@ void knl_free_session(knl_session_t *knl_session)
 
 void knl_free_sys_sessions(instance_t *cc_instance)
 {
-    for (uint32 i = 0; i < GS_SYS_SESSIONS; i++) {
+    /* free all pre-allocated sessions (system + optional features) */
+    uint32 max_sys = GS_SYS_SESSIONS;
+#ifdef _LIBAIO
+    max_sys++;  // SESSION_ID_AIO
+#endif
+#ifdef _STATISTICS
+    max_sys += 2;  // SESSION_ID_STATS, SESSION_ID_TMP_STAT
+#endif
+    for (uint32 i = 0; i < max_sys; i++) {
         knl_session_t *session = cc_instance->kernel.sessions[i];
         if (session != NULL) {
             knl_free_session(session);
@@ -259,6 +267,12 @@ status_t knl_alloc_sys_sessions(instance_t *cc_instance)
     }
 #ifdef _LIBAIO
     // SESSION_ID_AIO = 11
+    GS_RETURN_IFERR(knl_alloc_session(cc_instance, &knl_session));
+#endif
+#ifdef _STATISTICS
+    // SESSION_ID_STATS = 12
+    GS_RETURN_IFERR(knl_alloc_session(cc_instance, &knl_session));
+    // SESSION_ID_TMP_STAT = 13
     GS_RETURN_IFERR(knl_alloc_session(cc_instance, &knl_session));
 #endif
     return GS_SUCCESS;

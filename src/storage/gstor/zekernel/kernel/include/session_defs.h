@@ -46,6 +46,8 @@ typedef enum en_sys_session {
     SESSION_ID_RMON = 10,
     SESSION_ID_START = GS_SYS_SESSIONS,
     SESSION_ID_AIO = 11,
+    SESSION_ID_STATS = 12,
+    SESSION_ID_TMP_STAT = 13,
 } sys_session_t;
 
 typedef enum en_wait_event {

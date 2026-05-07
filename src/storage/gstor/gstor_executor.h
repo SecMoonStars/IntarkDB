@@ -448,6 +448,15 @@ EXPORT_API void gstor_clean(void *handle);
 
 EXPORT_API int gstor_put(void *handle, char *key, unsigned int key_len, char *val, unsigned int val_len);
 
+typedef struct st_kv_batch_pair {
+    char *key;
+    unsigned int key_len;
+    char *val;
+    unsigned int val_len;
+} kv_batch_pair_t;
+
+EXPORT_API int gstor_kv_batch_put(void *handle, kv_batch_pair_t *pairs, unsigned int count);
+
 EXPORT_API int gstor_del(void *handle, char *key, unsigned int key_len, unsigned int prefix, unsigned int *count);
 
 EXPORT_API int gstor_get(void *handle, char *key, unsigned int key_len, char **val, unsigned int *val_len,

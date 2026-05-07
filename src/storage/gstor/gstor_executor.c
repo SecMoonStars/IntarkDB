@@ -2648,6 +2648,27 @@ int gstor_put(void *handle, char *key, unsigned int key_len, char *val, unsigned
     }
 }
 
+int gstor_kv_batch_put(void *handle, kv_batch_pair_t *pairs, unsigned int count)
+{
+    if (pairs == NULL || count == 0) {
+        return GS_SUCCESS;
+    }
+
+    if (gstor_begin(handle) != GS_SUCCESS) {
+        return GS_ERROR;
+    }
+
+    for (unsigned int i = 0; i < count; i++) {
+        if (gstor_put(handle, pairs[i].key, pairs[i].key_len,
+                pairs[i].val, pairs[i].val_len) != GS_SUCCESS) {
+            gstor_rollback(handle);
+            return GS_ERROR;
+        }
+    }
+
+    return gstor_commit(handle);
+}
+
 int gstor_del(void *handle, char *key, unsigned int key_len, unsigned int prefix, unsigned int *count)
 {
     knl_cursor_t *cursor = EC_CURSOR(handle);
