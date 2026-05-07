@@ -60,6 +60,9 @@ class BaseStorage {
 
     int get_handle_id(void *handle);
 
+    /* drain TLS handle cache of current thread back to global pool */
+    void db_drain_tls_cache(void);
+
 
     uint64_t get_sql_engine_memory_limit();
 

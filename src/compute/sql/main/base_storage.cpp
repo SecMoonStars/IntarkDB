@@ -36,11 +36,21 @@
 #include "storage/gstor/zekernel/common/cm_utils.h"
 #include "storage/gstor/zekernel/kernel/common/knl_session.h"
 
+/* TLS handle cache: per-thread lock-free handle recycling.
+ * Caches up to 4 cleaned handles per thread to avoid global
+ * spinlock contention on the handle pool idle_list. */
+#define TLS_HANDLE_CACHE_MAX 4
+typedef struct st_tls_handle_cache {
+    db_handle_t *handles[TLS_HANDLE_CACHE_MAX];
+    uint32 count;
+} tls_handle_cache_t;
+static __thread tls_handle_cache_t g_tls_cache = { .count = 0 };
+
 BaseStorage::BaseStorage() {}
 
-BaseStorage::~BaseStorage() { 
-    // notify out     
-    db_shutdown(); 
+BaseStorage::~BaseStorage() {
+    db_drain_tls_cache();
+    db_shutdown();
 }
 
 void BaseStorage::Open(char *path) {
@@ -155,6 +165,12 @@ status_t BaseStorage::db_handle_alloc(void **handle) {
         return GS_ERROR;
     }
 
+    /* fast path: thread-local cache (no lock) */
+    if (g_tls_cache.count > 0) {
+        *handle = g_tls_cache.handles[--g_tls_cache.count];
+        return GS_SUCCESS;
+    }
+
     if (reuse_handle((db_handle_t **)handle)) {
         return GS_SUCCESS;
     }
@@ -192,7 +208,23 @@ void BaseStorage::db_handle_free(void *handle) {
 
     gstor_clean(db_handle->handle);
 
+    /* try thread-local cache first (lock-free) */
+    if (g_tls_cache.count < TLS_HANDLE_CACHE_MAX) {
+        g_tls_cache.handles[g_tls_cache.count++] = db_handle;
+        return;
+    }
+
     return_free_handle(db_handle);
+}
+
+void BaseStorage::db_drain_tls_cache(void) {
+    while (g_tls_cache.count > 0) {
+        db_handle_t *h = g_tls_cache.handles[--g_tls_cache.count];
+        h->next = h->prev = NULL;
+        cm_spin_lock(&handle_pool.lock, NULL);
+        biqueue_add_tail(&handle_pool.idle_list, QUEUE_NODE_OF(h));
+        cm_spin_unlock(&handle_pool.lock);
+    }
 }
 
 bool BaseStorage::db_is_available() { return has_open_ && db_is_open(storage_instance_); }

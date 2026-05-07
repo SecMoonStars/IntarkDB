@@ -43,6 +43,7 @@ EXPORT_API void db_free(void *handle);
 
 EXPORT_API status_t kv_alloc(void* cc_instance, void **handle);    //need delete
 EXPORT_API status_t db_alloc(void* cc_instance, void **handle);
+EXPORT_API void db_drain_tls_cache(void);
 
 EXPORT_API status_t db_open_table(void *handle, const char *table_name);
 EXPORT_API status_t db_open_mem_table(void *handle, const char *table_name);
