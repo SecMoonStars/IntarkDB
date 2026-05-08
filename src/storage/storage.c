@@ -170,6 +170,17 @@ static const db_t *g_curr_db = NULL;
 static handle_pool_t g_handle_pool;
 #define HANDLE_POOL (&g_handle_pool)
 
+/* TLS handle cache: per-thread lock-free handle recycling.
+ * Typical KV workloads allocate/free handles per-operation;
+ * caching up to 4 handles per thread avoids global spinlock
+ * contention on the idle_list for most alloc/free calls. */
+#define TLS_HANDLE_CACHE_MAX 4
+typedef struct st_tls_handle_cache {
+    db_handle_t *handles[TLS_HANDLE_CACHE_MAX];
+    uint32 count;
+} tls_handle_cache_t;
+static __thread tls_handle_cache_t g_tls_cache = { .count = 0 };
+
 #define STG_CHECK_DB_STARTUP                                     \
     do {                                                         \
         if (STG_HANDLE == NULL) {                                \
@@ -232,6 +243,7 @@ void kv_shutdown(void* cc_instance)  //delete
 }
 void db_shutdown(void* cc_instance)
 {
+    db_drain_tls_cache();
     deinit_g_handle_pool();
     if (STG_HANDLE == NULL) {
         return;
@@ -272,6 +284,12 @@ status_t db_alloc(void* cc_instance, void **handle)
 {
     STG_CHECK_DB_STARTUP;
 
+    /* fast path: thread-local cache (no lock) */
+    if (g_tls_cache.count > 0) {
+        *handle = g_tls_cache.handles[--g_tls_cache.count];
+        return GS_SUCCESS;
+    }
+
     if (reuse_handle((db_handle_t**)handle)) {
         return GS_SUCCESS;
     }
@@ -306,7 +324,21 @@ void db_free(void *handle)
     if (STG_HANDLE != NULL) {
         STG_HANDLE->clean(db_handle->handle);
     }
+
+    /* try thread-local cache first (lock-free) */
+    if (g_tls_cache.count < TLS_HANDLE_CACHE_MAX) {
+        g_tls_cache.handles[g_tls_cache.count++] = db_handle;
+        return;
+    }
+
     return_free_handle(db_handle);
+}
+
+void db_drain_tls_cache(void)
+{
+    while (g_tls_cache.count > 0) {
+        return_free_handle(g_tls_cache.handles[--g_tls_cache.count]);
+    }
 }
 
 status_t kv_open_table(void *handle, const char *table_name)
