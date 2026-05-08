@@ -89,7 +89,8 @@ KvReplyInternal * KvConnection::Set(const char* key, const char* val) {
     text_key.str = (char*)key;
     text_val.len = strlen(val);
     text_val.str = (char*)val;
-    ret_code_ = gstor_put(((db_handle_t*)handle_)->handle, text_key.str, text_key.len, text_val.str, text_val.len);
+    ret_code_ = gstor_kv_put_fast(((db_handle_t*)handle_)->handle,
+        text_key.str, text_key.len, text_val.str, text_val.len);
 
     if (ret_code_ == GS_SUCCESS) {
         if (!is_multi_) {
@@ -134,7 +135,8 @@ KvReplyInternal * KvConnection::Get(const char* key) {
     bool32 eof;
     text_val.str = nullptr;
     text_val.len = 0;
-    ret_code_ = gstor_get(((db_handle_t*)handle_)->handle, text_key.str, text_key.len, &text_val.str, &text_val.len, &eof);
+    ret_code_ = gstor_kv_get_fast(((db_handle_t*)handle_)->handle,
+        text_key.str, text_key.len, &text_val.str, &text_val.len, &eof);
 
     if (ret_code_ == GS_SUCCESS) {
         ret_msg_ = std::string(text_val.str, text_val.len);
@@ -173,7 +175,8 @@ KvReplyInternal * KvConnection::Del(const char* key) {
     text_key.str = (char*)key;
     unsigned int prefix = 0;
     unsigned int count = 0;
-    ret_code_ = gstor_del(((db_handle_t*)handle_)->handle, text_key.str, text_key.len, prefix, &count);
+    ret_code_ = gstor_kv_del_fast(((db_handle_t*)handle_)->handle,
+        text_key.str, text_key.len, prefix, &count);
 
     if (ret_code_ == GS_SUCCESS) {
         if (!is_multi_) {

@@ -54,6 +54,11 @@ typedef struct st_ec_handle {
     struct st_knl_session *session;
     knl_dictionary_t dc;
     knl_cursor_t* cursors[G_STOR_MAX_CURSOR];
+    /* KV fast path: cached metadata to bypass generic row building */
+    struct {
+        uint32 column_count;
+        struct st_knl_column *value_column;
+    } kv_cache;
 } ec_handle_t;
 
 #define EC_LOBBUF(handle) (&((ec_handle_t *)(handle))->lob_buf)
@@ -463,6 +468,13 @@ EXPORT_API int gstor_get(void *handle, char *key, unsigned int key_len, char **v
     unsigned int *eof);
 
 EXPORT_API int rust_gstor_get(void *handle, char *key);
+
+/* KV fast path: bypass generic row building and cursor preparation overhead */
+EXPORT_API int gstor_kv_put_fast(void *handle, char *key, unsigned int key_len, char *val, unsigned int val_len);
+EXPORT_API int gstor_kv_get_fast(void *handle, char *key, unsigned int key_len, char **val, unsigned int *val_len,
+    unsigned int *eof);
+EXPORT_API int gstor_kv_del_fast(void *handle, char *key, unsigned int key_len, unsigned int prefix,
+    unsigned int *count);
 
 EXPORT_API status_t gstor_executor_insert_row(void *handle, const char *table_name, int column_count,
     exp_column_def_t *column_list);

@@ -168,6 +168,13 @@ static inline status_t gstor_open_kv_table(void *handle, const char *tablename, 
     return knl_open_dc(session, &user, &table, dc);
 }
 
+static inline void gstor_kv_cache_init(void *handle, knl_dictionary_t *dc)
+{
+    ec_handle_t *ec = (ec_handle_t *)handle;
+    ec->kv_cache.column_count = knl_get_column_count(dc->handle);
+    ec->kv_cache.value_column = knl_get_column(dc->handle, SYS_KV_VALUE_COL_ID);
+}
+
 int gstor_alloc(void *cc_instance, void **handle)
 {
     // check db status and dc status
@@ -1009,6 +1016,7 @@ int gstor_open_table(void *handle, const char *table_name)
             }
 
             if (gstor_open_kv_table(handle, table_name, dc) == GS_SUCCESS) {
+                gstor_kv_cache_init(handle, dc);
                 gstor_set_session_info(handle);
                 return GS_SUCCESS;
             }
@@ -1016,6 +1024,7 @@ int gstor_open_table(void *handle, const char *table_name)
         // }
     }
 
+    gstor_kv_cache_init(handle, dc);
     gstor_set_session_info(handle);
     return GS_SUCCESS;
 }
@@ -1034,12 +1043,14 @@ int gstor_open_mem_table(void *handle, const char *table_name)
             }
 
             if (gstor_open_kv_table(handle, table_name, dc) == GS_SUCCESS) {
+                gstor_kv_cache_init(handle, dc);
                 gstor_set_session_info(handle);
                 return GS_SUCCESS;
             }
             return GS_ERROR;
         }
     }
+    gstor_kv_cache_init(handle, dc);
     gstor_set_session_info(handle);
     return GS_SUCCESS;
 }
@@ -2606,6 +2617,124 @@ static status_t gstor_get_table_row_kv(void *handle, char **key, unsigned int *k
     *val = EC_LOBBUF(handle)->buf;
     GS_RETURN_IFERR(knl_read_lob(session, locator, 0, (void *)(*val), (*val_len), NULL));
     return GS_SUCCESS;
+}
+
+/* ==========================================================================
+ * KV Fast Path: specialized put/get/del that use cached metadata and
+ *               inline critical code paths.
+ *
+ * Optimizations:
+ *   1. Pre-cached column_count and value_column in ec_handle_t
+ *   2. Inline key/value setters (remove wrapper function call overhead)
+ *   3. PUT: use cached column_count, inline setters
+ *   4. GET: inline row extraction from gstor_get_table_row_kv
+ *   5. DEL: use same path as generic (minimal optimization surface)
+ * ========================================================================== */
+
+int gstor_kv_put_fast(void *handle, char *key, unsigned int key_len, char *val, unsigned int val_len)
+{
+    knl_cursor_t *cursor = EC_CURSOR(handle);
+    knl_session_t *session = EC_SESSION(handle);
+    knl_dictionary_t *dc = EC_DC(handle);
+    ec_handle_t *ec = (ec_handle_t *)handle;
+
+    gstor_prepare(session, cursor, EC_LOBBUF(handle));
+
+    uint32 try_times = 0;
+    for (;;) {
+        cm_set_ignore_log(GS_TRUE);
+
+        /* inline gstor_insert: use cached column_count and value_column */
+        GS_RETURN_IFERR(gstor_open_cursor_internal(session, cursor, dc,
+            CURSOR_ACTION_INSERT, GS_INVALID_ID32));
+
+        row_assist_t ra;
+        row_init(&ra, (char *)cursor->row, session->kernel->attr.max_row_size,
+            ec->kv_cache.column_count);
+
+        text_t key_data = { .str = key, .len = key_len };
+        row_put_text(&ra, &key_data);
+
+        text_t val_data = { .str = val, .len = val_len };
+        knl_row_put_lob(session, cursor, ec->kv_cache.value_column,
+            (void *)&val_data, &ra);
+
+        status_t ins_ret = knl_internal_insert(session, cursor);
+        if (ins_ret == GS_SUCCESS) {
+            cm_set_ignore_log(GS_FALSE);
+            return GS_SUCCESS;
+        }
+        cm_set_ignore_log(GS_FALSE);
+        if (GS_ERRNO != ERR_DUPLICATE_KEY) {
+            return GS_ERROR;
+        }
+
+        cm_reset_error();
+        bool32 updated = GS_FALSE;
+
+        /* delegate update to proven generic path */
+        GS_RETURN_IFERR(gstor_update(session, cursor, dc, key, key_len, val, val_len, &updated));
+
+        if (updated) {
+            return GS_SUCCESS;
+        } else {
+            try_times++;
+            if (try_times <= GSTOR_PUT_TRY_TIMES) {
+                db_next_scn(session);
+                knl_set_session_scn(session, DB_CURR_SCN(session));
+            } else {
+                return GS_ERROR;
+            }
+        }
+    }
+}
+
+int gstor_kv_get_fast(void *handle, char *key, unsigned int key_len, char **val, unsigned int *val_len,
+    unsigned int *eof)
+{
+    knl_cursor_t *cursor = EC_CURSOR(handle);
+    knl_session_t *session = EC_SESSION(handle);
+    knl_dictionary_t *dc = EC_DC(handle);
+
+    gstor_prepare(session, cursor, EC_LOBBUF(handle));
+
+    GS_RETURN_IFERR(gstor_open_cursor_internal(session, cursor, dc,
+        CURSOR_ACTION_SELECT, IX_SYS_KV_01_ID));
+    GS_RETURN_IFERR(gstor_make_scan_key(session, cursor, key, key_len, G_STOR_DEFAULT_FLAG));
+    GS_RETURN_IFERR(knl_fetch(session, cursor));
+    *eof = cursor->eof;
+    if (*eof) {
+        return GS_SUCCESS;
+    }
+
+    /* inline gstor_get_table_row_kv value extraction */
+    instance_t *cc_instance = session->kernel->server;
+
+    *val_len = CURSOR_COLUMN_SIZE(cursor, SYS_KV_VALUE_COL_ID);
+    if (*val_len == GS_NULL_VALUE_LEN) {
+        *val = NULL;
+        *val_len = 0;
+        return GS_SUCCESS;
+    }
+
+    lob_locator_t *locator = (lob_locator_t *)CURSOR_COLUMN_DATA(cursor, SYS_KV_VALUE_COL_ID);
+    *val_len = locator->head.size;
+
+    if (!locator->head.is_outline) {
+        *val = (char *)locator + OFFSET_OF(lob_locator_t, data);
+        return GS_SUCCESS;
+    }
+
+    if (*val_len > EC_LOBBUF(handle)->size) {
+        GS_RETURN_IFERR(gstor_realloc_log_buf(cc_instance, EC_LOBBUF(handle), (*val_len)));
+    }
+    *val = EC_LOBBUF(handle)->buf;
+    return knl_read_lob(session, locator, 0, (void *)(*val), (*val_len), NULL);
+}
+
+int gstor_kv_del_fast(void *handle, char *key, unsigned int key_len, unsigned int prefix, unsigned int *count)
+{
+    return gstor_del(handle, key, key_len, prefix, count);
 }
 
 int gstor_put(void *handle, char *key, unsigned int key_len, char *val, unsigned int val_len)
