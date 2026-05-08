@@ -8,11 +8,28 @@
 
 | 阶段 | 分支 | 状态 | 核心改动 |
 |------|------|------|----------|
-| Phase 1 | `feat/kv-fast-path` | 已 commit | KV 执行路径轻量化（缓存元数据+内联行构建） |
-| Phase 2 | `feat/tls-handle-pool` | 已 commit | 资源句柄池 TLS 缓存（减少全局 spinlock） |
-| Phase 3 | `feat/kv-batch-write` | 当前工作分支，已 commit | KV 批量写入（N 次 put 合并为单个 begin/commit） |
+| Phase 1 | `feat/kv-fast-path` | 已 commit，已推送 | KV 执行路径轻量化（缓存元数据+内联行构建） |
+| Phase 2 | `feat/tls-handle-pool` | 已 commit，已推送 | 资源句柄池 TLS 缓存（减少全局 spinlock） |
+| Phase 3 | `feat/kv-batch-write` | 已 commit，已推送 | KV 批量写入（N 次 put 合并为单个 begin/commit） |
+| **统一** | **`feat/kv-optimization-unified`** | **已 commit，已推送** | **三阶段合并 + 文档（当前主分支）** |
 
-所有分支基于 `7bd9fac` (master)，各自独立开发，未互合并。
+所有分支基于 `7bd9fac` (master)，各自独立开发。于 2026-05-08 合并为 `feat/kv-optimization-unified`，三阶段零冲突合并。
+
+### 合并历史
+
+```
+70d666d docs: add performance test report, test program, and work summary
+9a6eae6 merge: Phase 2 - TLS handle pool caching optimization
+772b250 merge: Phase 1 - KV fast path optimization
+b185856 feat: KV batch write optimization and pre-existing kernel build fixes
+2df73df feat: TLS-based handle pool caching to reduce global spinlock contention
+b631154 feat: KV fast path optimization - cache metadata and inline row building
+```
+
+### 远程仓库
+
+- GitHub: https://github.com/SecMoonStars/IntarkDB
+- 已推送分支: `feat/kv-optimization-unified`, `feat/kv-fast-path`, `feat/tls-handle-pool`, `feat/kv-batch-write`
 
 ## 构建要求（所有分支通用）
 
@@ -70,10 +87,19 @@ intarkdb_batch_set(keys, vals, count)    [intarkdb_kv-c.cpp]
 
 注意: 上述数值在 INTARK_LITE 模式测得（写操作受 WAL 刷盘限制），非 LITE 模式下绝对值和加速比都会更高。
 
+## 已完成工作 (截至 2026-05-08)
+
+- [x] Phase 1: KV 执行路径轻量化
+- [x] Phase 2: TLS 句柄池并发优化
+- [x] Phase 3: KV 批量写入优化
+- [x] 三阶段优化合入统一分支 (`feat/kv-optimization-unified`，零冲突)
+- [x] 各分支推送到 GitHub (SecMoonStars/IntarkDB)
+- [x] UPDATE bug 确认：预存在 bug，非优化引入
+
 ## 后续可能的工作
 
 - Phase 4: 修复预存在的 UPDATE bug（内核 gstor_update_core 行大小问题）
-- 三阶段优化合入统一分支
+- 论文如需三优化叠加数据：在统一分支重新跑综合性能测试
 - 非 LITE 模式下重新跑性能测试（获取更显著对比数据）
 - 物理 Linux 机器上验证多线程场景
 
